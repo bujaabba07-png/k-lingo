@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "K-Lingo — Real Korean in Myeongdong",
+  "short_name": "K-Lingo",
+  "description": "Step into a real Korean convenience store, café, snack shop and hotel in Myeongdong. Chat with the clerk, get corrected, and learn the street Korean textbooks skip.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#070b16",
+  "theme_color": "#0b1020",
+  "lang": "en",
+  "categories": ["education", "travel", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

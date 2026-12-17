@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>K-Lingo — Real Korean in Myeongdong</title>
+<meta name="description" content="Step into a real Korean convenience store, café, snack shop and hotel in Myeongdong. Chat with the clerk, get corrected, and learn the street Korean textbooks skip.">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="K-Lingo">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <!-- Desktop side rail -->
+  <aside class="rail" aria-label="Primary">
+    <button class="rail-brand" data-nav="map" aria-label="K-Lingo home">
+      <img src="icons/icon-192.png" alt="" width="40" height="40">
+      <span>
+        <strong>K-Lingo</strong>
+        <small>Real Korean · Myeongdong</small>
+      </span>
+    </button>
+    <nav class="rail-nav" id="railNav" aria-label="Sections"></nav>
+    <div class="rail-foot">
+      <div class="rail-stat"><b id="railLearned">0</b><span>street phrases learned</span></div>
+      <div class="rail-stat"><b id="railCleared">0</b><span>places cleared</span></div>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <header class="topbar">
+      <button class="brand" data-nav="map" aria-label="K-Lingo home">
+        <img class="brand-mark" src="icons/icon-192.png" alt="" width="32" height="32">
+        <span class="brand-txt"><strong>K-Lingo</strong><small>Real Korean · Myeongdong</small></span>
+      </button>
+      <div class="top-right">
+        <button class="icon-btn" id="btnSettings" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.5-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.3 2.6a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.5a7.7 7.7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a7.5 7.5 0 0 0 1.7 1l.3 2.6h4l.3-2.6a7.5 7.5 0 0 0 1.7-1l2.4 1 2-3.4z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- MYEONGDONG MAP -->
+      <section class="view" id="view-map" aria-label="Myeongdong map"></section>
+
+      <!-- STREET KOREAN -->
+      <section class="view" id="view-street" aria-label="Street Korean" hidden></section>
+
+      <!-- SING -->
+      <section class="view" id="view-sing" aria-label="Sing Arirang" hidden></section>
+
+      <!-- REVIEW -->
+      <section class="view" id="view-review" aria-label="Review" hidden></section>
+    </main>
+  </div>
+</div>
+
+<!-- Bottom tabs (mobile) -->
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+
+<!-- STORE VIEW (full-screen) -->
+<section class="view-store" id="view-store" hidden aria-label="Store conversation">
+  <div class="store-grid">
+    <div class="store-visual" id="storeVisual">
+      <img id="storePhoto" class="store-photo" alt="">
+      <div class="store-shade" aria-hidden="true"></div>
+      <div class="store-top">
+        <button class="glass-btn" id="btnLeave" aria-label="Back to Myeongdong">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          <span>Map</span>
+        </button>
+        <span class="photo-credit" id="photoCredit"></span>
+      </div>
+      <div class="store-caption">
+        <div class="venue-kicker" id="storeKind"></div>
+        <h1 id="storeName"></h1>
+        <p class="store-ko" id="storeKo"></p>
+      </div>
+      <div class="avatars">
+        <div class="actor actor-guest">
+          <img id="guestAvatar" src="images/avatars/guest.jpg" alt="Your avatar — a traveller with a phone">
+          <span class="actor-tag"><b>You</b><small>Customer</small></span>
+        </div>
+        <div class="actor actor-clerk">
+          <span class="actor-tag"><b id="clerkName">Clerk</b><small id="clerkRole">Clerk</small></span>
+          <img id="clerkAvatar" alt="Clerk avatar">
+        </div>
+      </div>
+    </div>
+
+    <div class="store-chat">
+      <div class="chat-head">
+        <div class="mission-box">
+          <div class="mission-line"><span class="mission-label">Mission</span><span id="missionText"></span></div>
+          <ul class="mission-steps" id="missionSteps"></ul>
+        </div>
+        <div class="chat-actions">
+          <button class="pill amber" id="btnReviewMid" type="button">Review <span class="count" id="corrCount">0</span></button>
+          <button class="pill" id="btnEndChat" type="button">End &amp; review</button>
+        </div>
+      </div>
+
+      <div class="chat-log" id="chatLog" aria-live="polite"></div>
+
+      <div class="chat-composer" id="composer">
+        <div class="chips" id="chips" aria-label="Suggested replies"></div>
+        <form id="composerForm" autocomplete="off">
+          <input id="chatInput" type="text" inputmode="text" placeholder="Type in Korean… (or tap a suggestion)" aria-label="Your message in Korean">
+          <button type="submit" class="send-btn" id="btnSend" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8z"/></svg>
+          </button>
+        </form>
+        <div class="composer-meta">
+          <button type="button" class="text-btn" id="toggleSuggest" aria-pressed="true">Suggestions: on</button>
+          <button type="button" class="text-btn" id="toggleEnglish" aria-pressed="true">English: on</button>
+          <span class="ai-badge" id="aiBadge">Offline engine</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- REVIEW SHEET (Correction & Review card) -->
+<div class="sheet-wrap" id="reviewSheet" hidden>
+  <div class="sheet-backdrop" data-close="review"></div>
+  <div class="sheet review-sheet" role="dialog" aria-modal="true" aria-labelledby="rvTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="rv-head">
+      <img class="rv-avatar" id="rvAvatar" alt="">
+      <div class="rv-head-txt">
+        <div class="eyebrow">CORRECTION &amp; REVIEW</div>
+        <h2 id="rvTitle">Correction &amp; review</h2>
+        <p id="rvSub"></p>
+      </div>
+      <button class="icon-btn" data-close="review" aria-label="Close">✕</button>
+    </div>
+    <div class="rv-body" id="rvBody"></div>
+    <div class="rv-foot">
+      <button class="pill" id="rvContinue" type="button">Keep chatting</button>
+      <button class="primary" id="rvFinish" type="button">Save &amp; finish</button>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS SHEET -->
+<div class="sheet-wrap" id="settingsSheet" hidden>
+  <div class="sheet-backdrop" data-close="settings"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="stTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="rv-head">
+      <div class="rv-head-txt">
+        <div class="eyebrow">AI CONNECTION</div>
+        <h2 id="stTitle">Clerk brain settings</h2>
+        <p>K-Lingo works fully offline with its built-in dialogue engine. Add a key or proxy to let a real LLM play the clerk.</p>
+      </div>
+      <button class="icon-btn" data-close="settings" aria-label="Close">✕</button>
+    </div>
+    <form class="settings-form" id="settingsForm" autocomplete="off">
+      <label>
+        <span>Provider</span>
+        <select id="aiProvider">
+          <option value="offline">Offline engine (built-in · no key)</option>
+          <option value="openai">OpenAI API</option>
+          <option value="gemini">Google Gemini API</option>
+          <option value="proxy">Custom proxy endpoint</option>
+        </select>
+      </label>
+      <label id="rowModel">
+        <span>Model <small>(optional)</small></span>
+        <input id="aiModel" type="text" placeholder="gpt-4o-mini / gemini-2.0-flash">
+      </label>
+      <label id="rowKey">
+        <span>API key <small>(stored only in this browser)</small></span>
+        <input id="aiKey" type="password" placeholder="sk-… or AIza…">
+      </label>
+      <label id="rowProxy">
+        <span>Proxy URL <small>(POSTs {system, messages} and returns the reply JSON)</small></span>
+        <input id="aiProxy" type="url" placeholder="https://your-worker.example.com/klingo">
+      </label>
+      <p class="form-note" id="aiStatusNote"></p>
+      <div class="rv-foot">
+        <button type="button" class="pill" data-close="settings">Cancel</button>
+        <button type="submit" class="primary">Save settings</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="data.js"></script>
+<script src="aiClient.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
