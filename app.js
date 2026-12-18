@@ -37,11 +37,13 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* private mode / quota */ }
   }
 
-  var progress = Object.assign({ cleared: {}, learned: {}, saved: {}, quiz: {} }, loadJSON(STORE.progress, {}));
+  var progress = Object.assign({ cleared: {}, learned: {}, saved: {}, quiz: {}, met: {}, xp: 0 }, loadJSON(STORE.progress, {}));
   if (!progress.cleared) progress.cleared = {};
   if (!progress.learned) progress.learned = {};
   if (!progress.saved) progress.saved = {};
   if (!progress.quiz) progress.quiz = {};
+  if (!progress.met) progress.met = {};
+  if (typeof progress.xp !== 'number') progress.xp = 0;
 
   var prefs = Object.assign({ showEnglish: true, showSuggestions: true }, loadJSON(STORE.prefs, {}));
 
@@ -62,7 +64,23 @@
     corrections: [],
     turns: 0,
     ended: false,
-    busy: false
+    busy: false,
+    freeChat: false,
+    suggestions: null
+  };
+
+  var mapBuilt = false;
+  var s3Mounted = false;
+  var npcSession = {
+    npc: null,
+    stageId: null,
+    history: [],
+    corrections: [],
+    turns: 0,
+    busy: false,
+    ended: false,
+    xpEarned: 0,
+    suggestions: null
   };
 
   var view = 'map';
@@ -140,7 +158,6 @@
   }
 
   function showView(id) {
-    if (id !== 'map') { /* leaving map is fine */ }
     view = id;
     $('#view-store').hidden = true;
     ['map', 'street', 'sing', 'review'].forEach(function (v) {
@@ -151,6 +168,9 @@
     if (id === 'street') renderStreet();
     if (id === 'sing') { ensureSinger(); refreshSinger(); }
     if (id === 'review') renderReviewView();
+    if (window.Seoul3D && s3Mounted) {
+      try { Seoul3D.setActive(id === 'map'); } catch (e) {}
+    }
     syncNav();
     updateRailStats();
     var main = $('#main');
@@ -170,51 +190,94 @@
      MAP VIEW — Myeongdong
      ========================================================= */
 
+  function venueCardHTML(v) {
+    var done = !!progress.cleared[v.id];
+    return '<button class="venue-card" data-venue="' + v.id + '" type="button" aria-label="Enter ' + esc(v.name) + '">' +
+      '<span class="venue-thumb"><img src="' + v.photo + '" alt="' + esc(v.photoAlt) + '" loading="lazy">' +
+      (done ? '<span class="thumb-badge">✓ CLEARED</span>' : '') + '</span>' +
+      '<span class="venue-body">' +
+      '<span class="venue-kicker">' + esc(v.category) + '</span>' +
+      '<span class="venue-name">' + esc(v.name) + '</span>' +
+      '<span class="venue-ko">' + esc(v.ko) + ' · ' + esc(v.rom) + '</span>' +
+      '<span class="venue-mission">' + esc(v.mission) + '</span>' +
+      '<span class="venue-foot"><span class="clerk-mini"><img src="' + v.clerk.avatar + '" alt=""> with ' + esc(v.clerk.name) + '</span>' +
+      '<span class="enter-btn">Step inside →</span></span>' +
+      '</span></button>';
+  }
+
   function renderMap() {
+    if (!mapBuilt) {
+      mapBuilt = true;
+      $('#view-map').innerHTML =
+        '<div class="map-hero">' +
+          '<div class="eyebrow">Seoul · Myeongdong 8-gil · 3D street</div>' +
+          '<h1>Real Korean, <span>on the street.</span></h1>' +
+          '<p>' + 'Walk the 3D street, say hi to people you meet, and step into real Seoul shops.' + '</p>' +
+        '</div>' +
+        '<div class="s3-host" id="street3dHost" aria-label="3D Seoul street"></div>' +
+        '<div class="street-tip">' +
+          '<span>🕹️ Tap the street, D-pad or WASD to walk</span>' +
+          '<span>👋 Walk up to someone and say hi</span>' +
+          '<span>🚪 Walk to a door and step inside</span>' +
+        '</div>' +
+        '<div class="list-head"><h2>Step inside a shop</h2><span>or tap a storefront in the 3D street</span></div>' +
+        '<div class="venue-list" id="venueList"></div>' +
+        '<div class="stat-strip" id="statStrip"></div>';
+      refreshMap();
+      initStreet3D();
+    } else {
+      refreshMap();
+    }
+  }
+
+  function initStreet3D() {
+    var host = $('#street3dHost');
+    if (!host) return;
+    if (!window.Seoul3D || !Seoul3D.mount) {
+      host.innerHTML = '<div class="s3-fallback-note"><b>🌃 3D street unavailable</b><span>Use the shop cards below — everything still works.</span></div>';
+      return;
+    }
+    s3Mounted = true;
+    try {
+      Seoul3D.mount(host, {
+        venues: VENUES,
+        npcs: (typeof STREET_NPCS !== 'undefined' ? STREET_NPCS : []),
+        cleared: progress.cleared,
+        met: progress.met,
+        xp: progress.xp || 0,
+        active: view === 'map',
+        onEnterVenue: function (id) { enterVenue(id); },
+        onGreetNpc: function (id) { openNpcSheet(id); }
+      });
+    } catch (err) {
+      host.innerHTML = '<div class="s3-fallback-note"><b>🌃 3D street could not start</b><span>' + esc(err && err.message ? err.message : 'unknown error') + ' — use the shop cards below.</span></div>';
+    }
+  }
+
+  function refreshMap() {
     var learned = Object.keys(progress.learned).filter(function (k) { return progress.learned[k]; }).length;
     var cleared = Object.keys(progress.cleared).filter(function (k) { return progress.cleared[k]; }).length;
     var savedCount = Object.keys(progress.saved).filter(function (k) { return progress.saved[k]; }).length;
+    var metCount = Object.keys(progress.met || {}).filter(function (k) { return progress.met[k]; }).length;
 
-    var pins = VENUES.map(function (v) {
-      var done = !!progress.cleared[v.id];
-      return '<button class="pin' + (done ? ' cleared' : '') + '" data-venue="' + v.id + '" style="left:' + v.map.x + '%;top:' + v.map.y + '%" aria-label="Step inside ' + esc(v.name) + '">' +
-        '<span class="pin-ring"><img src="' + v.clerk.avatar + '" alt="' + esc(v.clerk.name) + '">' + (done ? '<span class="pin-check">✓</span>' : '') + '</span>' +
-        '<span class="pin-label">' + esc(SHORT_LABEL[v.id] || v.name) + '</span></button>';
-    }).join('');
-
-    var cards = VENUES.map(function (v) {
-      var done = !!progress.cleared[v.id];
-      return '<button class="venue-card" data-venue="' + v.id + '" type="button" aria-label="Enter ' + esc(v.name) + '">' +
-        '<span class="venue-thumb"><img src="' + v.photo + '" alt="' + esc(v.photoAlt) + '" loading="lazy">' +
-        (done ? '<span class="thumb-badge">✓ CLEARED</span>' : '') + '</span>' +
-        '<span class="venue-body">' +
-        '<span class="venue-kicker">' + esc(v.category) + '</span>' +
-        '<span class="venue-name">' + esc(v.name) + '</span>' +
-        '<span class="venue-ko">' + esc(v.ko) + ' · ' + esc(v.rom) + '</span>' +
-        '<span class="venue-mission">' + esc(v.mission) + '</span>' +
-        '<span class="venue-foot"><span class="clerk-mini"><img src="' + v.clerk.avatar + '" alt=""> with ' + esc(v.clerk.name) + '</span>' +
-        '<span class="enter-btn">Step inside →</span></span>' +
-        '</span></button>';
-    }).join('');
-
-    $('#view-map').innerHTML =
-      '<div class="map-hero">' +
-        '<div class="eyebrow">Seoul · Myeongdong 8-gil</div>' +
-        '<h1>Real Korean, <span>on the street.</span></h1>' +
-        '<p>' + esc(APP_COPY.heroSub) + '</p>' +
-      '</div>' +
-      '<div class="street-map" aria-label="Stylised map of Myeongdong">' +
-        '<span class="map-name">Myeongdong · 명동</span>' +
-        '<span class="map-road r1"></span><span class="map-road r2"></span><span class="map-road r3"></span>' +
-        '<span class="map-watermark" aria-hidden="true">명동</span>' +
-        pins +
-      '</div>' +
-      '<div class="venue-list">' + cards + '</div>' +
-      '<div class="stat-strip">' +
+    var list = $('#venueList');
+    if (list) list.innerHTML = VENUES.map(venueCardHTML).join('');
+    var strip = $('#statStrip');
+    if (strip) {
+      strip.innerHTML =
         '<div class="stat-tile"><b>' + cleared + '/4</b><span>places cleared</span></div>' +
+        '<div class="stat-tile"><b>' + metCount + '/4</b><span>people greeted</span></div>' +
         '<div class="stat-tile"><b>' + learned + '/24</b><span>street phrases learned</span></div>' +
-        '<div class="stat-tile"><b>' + savedCount + '</b><span>phrases saved</span></div>' +
-      '</div>';
+        '<div class="stat-tile"><b>' + (progress.xp || 0) + '</b><span>⭐ XP from street chats</span></div>';
+    }
+    if (s3Mounted && window.Seoul3D) {
+      try {
+        Seoul3D.setCleared(progress.cleared);
+        Seoul3D.setMet(progress.met || {});
+        Seoul3D.setXp(progress.xp || 0);
+      } catch (e) {}
+    }
+    updateRailStats();
   }
 
   /* =========================================================
@@ -234,8 +297,15 @@
       corrections: [],
       turns: 0,
       ended: false,
-      busy: false
+      busy: false,
+      freeChat: false,
+      suggestions: null
     };
+
+    // pause the 3D street loop while the shop overlay is open (player position is kept)
+    if (window.Seoul3D && s3Mounted) {
+      try { Seoul3D.setInputEnabled(false); Seoul3D.setActive(false); } catch (e) {}
+    }
 
     // static visuals
     var photo = $('#storePhoto');
@@ -273,6 +343,10 @@
     $('#view-store').hidden = true;
     session.venue = null;
     showView('map');
+    // showView('map') resumes the 3D loop at the exact same spot on the street
+    if (window.Seoul3D && s3Mounted) {
+      try { Seoul3D.setInputEnabled(true); } catch (e) {}
+    }
   }
 
   function updateStoreHeader() {
@@ -359,6 +433,7 @@
     if (session.ended) {
       var allDone = session.stepsDone.length > 0 && session.stepsDone.every(Boolean);
       html += '<div class="ended-banner"><span>' + (allDone ? 'Mission complete — nice work!' : 'Conversation finished.') + '</span>' +
+        '<button class="pill mint" type="button" data-action="resume-chat">💬 Keep chatting</button>' +
         '<button class="primary" type="button" data-action="open-review">Correction &amp; review</button></div>';
     }
     log.innerHTML = html;
@@ -387,12 +462,23 @@
     var box = $('#chips');
     if (!session.venue || session.ended || !prefs.showSuggestions || session.busy) { box.innerHTML = ''; return; }
     var stage = session.venue.stages[session.stageId];
-    if (!stage || !stage.options) { box.innerHTML = ''; return; }
-    box.innerHTML = stage.options.map(function (o) {
-      var text = o.chip || o.say.ko;
+    var items = null;
+    if (stage && stage.options && stage.options.length) {
+      items = stage.options.map(function (o) {
+        return { chip: o.chip || o.say.ko, en: o.say.en || '' };
+      });
+    } else {
+      // Free-chat mode: show AI suggestions or the venue's free-talk starters
+      items = (session.suggestions && session.suggestions.length) ? session.suggestions
+        : ((session.venue.freeTalk && session.venue.freeTalk.suggest) || []);
+    }
+    if (!items || !items.length) { box.innerHTML = ''; return; }
+    box.innerHTML = items.map(function (o) {
+      var text = o.chip || o.ko || '';
+      var en = o.en || '';
       return '<button class="chip" type="button" data-chip="' + esc(text) + '">' +
         '<span class="chip-ko">' + esc(text) + '</span>' +
-        '<span class="chip-en">' + esc(o.say.en) + '</span></button>';
+        '<span class="chip-en">' + esc(en) + '</span></button>';
     }).join('');
   }
 
@@ -416,9 +502,10 @@
 
   /* ---------------- conversation turn ---------------- */
 
-  function recordMistake(corr) {
+  function recordMistake(corr, venueId) {
     var nat = (corr.natural || '').trim();
     if (!nat) return;
+    var vid = venueId || (session.venue ? session.venue.id : 'street');
     var found = null;
     for (var i = 0; i < mistakes.length; i++) { if (mistakes[i].natural === nat) { found = mistakes[i]; break; } }
     if (found) {
@@ -426,7 +513,7 @@
       found.wrong = corr.wrong || found.wrong;
       found.why = corr.why || found.why;
       found.tag = corr.tag || found.tag;
-      found.venue = session.venue.id;
+      found.venue = vid;
       found.lastAt = new Date().toISOString();
     } else {
       mistakes.unshift({
@@ -435,7 +522,7 @@
         natural: nat,
         why: corr.why || '',
         tag: corr.tag || 'natural',
-        venue: session.venue.id,
+        venue: vid,
         count: 1,
         lastAt: new Date().toISOString()
       });
@@ -466,7 +553,9 @@
       stageId: session.stageId,
       userText: text,
       history: dialogueSoFar,
-      missionProgress: session.stepsDone.slice()
+      missionProgress: session.stepsDone.slice(),
+      turn: session.turns,
+      freeChat: !!session.freeChat
     };
 
     var res;
@@ -500,9 +589,12 @@
       session.history.push({ role: 'clerk', ko: res.npc.ko, rom: res.npc.rom || '', en: res.npc.en || '' });
     }
 
+    session.suggestions = res.suggestions && res.suggestions.length ? res.suggestions : null;
     if (res.nextStage) session.stageId = res.nextStage;
+    else if (res.end) session.stageId = null;
     if (res.end) {
       session.ended = true;
+      session.freeChat = false;
       var allDone = session.stepsDone.length > 0 && session.stepsDone.every(Boolean);
       if (allDone) progress.cleared[session.venue.id] = true;
       saveProgress();
@@ -599,11 +691,244 @@
     $('#rvBody').innerHTML = body;
     $('#rvContinue').textContent = session.ended ? 'Back to Myeongdong' : 'Keep chatting';
     $('#rvFinish').textContent = session.ended ? 'Save & finish' : 'Close';
+    var keep = $('#rvKeepChat');
+    if (keep) keep.hidden = !session.ended;
     $('#reviewSheet').hidden = false;
   }
 
   function closeReview() {
     $('#reviewSheet').hidden = true;
+  }
+
+  // After a mission ends, let the learner keep talking freely with the clerk.
+  function resumeChat() {
+    if (!session.venue) return;
+    session.ended = false;
+    session.freeChat = true;
+    session.stageId = null;
+    session.suggestions = null;
+    setComposerDisabled(false);
+    updateStoreHeader();
+    renderChat(); renderChips(); renderMission(); scrollChat();
+    var input = $('#chatInput');
+    if (input) input.focus();
+  }
+
+  /* =========================================================
+     STREET NPC ENCOUNTER — quick real-life Korean chat
+     ========================================================= */
+
+  var NPC_FREE_CHIPS = [
+    { chip: '오늘 날씨 진짜 좋네요!', en: 'The weather is really nice today!' },
+    { chip: '이 근처 맛집 아세요?', en: 'Do you know a good restaurant nearby?' },
+    { chip: '한국어를 공부하고 있어요', en: 'I am studying Korean' },
+    { chip: '좋은 하루 보내세요!', en: 'Have a nice day!' }
+  ];
+
+  function findNpc(id) {
+    var list = (typeof STREET_NPCS !== 'undefined') ? STREET_NPCS : [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function openNpcSheet(npcId) {
+    var npc = findNpc(npcId);
+    if (!npc) return;
+    closeReview();
+    npcSession = {
+      npc: npc,
+      stageId: npc.startStage || null,
+      history: [{ role: 'npc', ko: npc.intro.ko, rom: npc.intro.rom, en: npc.intro.en }],
+      corrections: [],
+      turns: 0,
+      busy: false,
+      ended: false,
+      xpEarned: 0,
+      suggestions: null
+    };
+
+    var av = $('#npcAvatar');
+    av.textContent = npc.emoji || '😊';
+    av.style.background = 'linear-gradient(135deg,' + npc.color + ',#1d2747)';
+    $('#npcTitle').textContent = npc.ko + ' (' + npc.name + ')';
+    $('#npcSub').textContent = npc.role + ' · ' + npc.tagline;
+    $('#npcLog').classList.toggle('hide-en', !prefs.showEnglish);
+    $('#npcToggleEnglish').textContent = 'English: ' + (prefs.showEnglish ? 'on' : 'off');
+    $('#npcToggleEnglish').setAttribute('aria-pressed', String(prefs.showEnglish));
+    updateNpcXp();
+    renderNpcChat();
+    renderNpcChips();
+    $('#npcInput').value = '';
+    $('#npcInput').disabled = false;
+    $('#npcSend').disabled = false;
+    $('#npcInput').placeholder = 'Type anything in Korean… (or tap a reply)';
+    $('#npcDone').textContent = npcSession.ended ? 'Finish ✓' : 'Finish & collect XP';
+    $('#npcSheet').hidden = false;
+    $('#npcSheet').scrollTop = 0;
+    if (window.Seoul3D && s3Mounted) {
+      try { Seoul3D.setInputEnabled(false); Seoul3D.setSheetBlocked(true); } catch (e) {}
+    }
+    setTimeout(function () { try { $('#npcInput').focus({ preventScroll: true }); } catch (e) {} }, 60);
+  }
+
+  function closeNpcSheet() {
+    $('#npcSheet').hidden = true;
+    npcSession.busy = false;
+    if (window.Seoul3D && s3Mounted) {
+      try { Seoul3D.setInputEnabled(true); Seoul3D.setSheetBlocked(false); } catch (e) {}
+    }
+  }
+
+  function updateNpcXp() {
+    var el = $('#npcXp');
+    if (!el) return;
+    el.textContent = '⭐ ' + (progress.xp || 0) + ' XP' + (npcSession.xpEarned ? ' (+' + npcSession.xpEarned + ' this chat)' : '');
+  }
+
+  function renderNpcChat() {
+    var npc = npcSession.npc;
+    if (!npc) return;
+    var log = $('#npcLog');
+    var html = npcSession.history.map(function (m) {
+      if (m.role === 'npc') {
+        return '<div class="npc-msg npc-them">' +
+          '<span class="npc-mini-avatar" style="background:' + npc.color + '">' + (npc.emoji || '😊') + '</span>' +
+          '<div class="npc-bubble">' +
+            '<div class="b-ko">' + esc(m.ko) + '</div>' +
+            (m.rom ? '<div class="b-rom">' + esc(m.rom) + '</div>' : '') +
+            (m.en ? '<div class="b-en">' + esc(m.en) + '</div>' : '') +
+            '<div class="b-meta"><button class="mini-speak" type="button" data-speak="' + esc(m.ko) + '">🔊 Listen</button></div>' +
+          '</div></div>';
+      }
+      if (m.role === 'user') {
+        var v = '';
+        if (m.verdict === 'ok') v = '<div class="msg-verdict ok">✓ Natural</div>';
+        else if (m.verdict === 'fix') v = '<div class="msg-verdict fix">✎ Corrected below</div>';
+        return '<div class="npc-msg npc-me"><div class="npc-bubble"><div class="b-ko">' + esc(m.text) + '</div>' + v + '</div></div>';
+      }
+      if (m.role === 'correction') {
+        return '<div class="corr-card npc-corr">' +
+          '<span class="npc-mini-avatar" style="background:' + npc.color + '">' + (npc.emoji || '😊') + '</span>' +
+          '<div class="corr-bubble">' +
+            '<div class="corr-title">✎ Better way to say it <span class="tag">' + esc(m.tag) + '</span></div>' +
+            '<div class="corr-wrong">' + esc(m.wrong) + '</div>' +
+            '<div class="corr-arrow">↓ say this instead</div>' +
+            '<div class="corr-natural">' + esc(m.natural) + '</div>' +
+            '<div class="corr-why">' + esc(m.why) + '</div>' +
+            '<div class="corr-saved">✓ Saved to your Review list · <button class="mini-speak" type="button" data-speak="' + esc(m.natural) + '">🔊 Listen</button></div>' +
+          '</div></div>';
+      }
+      if (m.role === 'note') {
+        return '<div class="note-card npc-note">' +
+          '<div class="note-bubble">' +
+            '<div class="n-label">' + esc(m.why || 'Try it in Korean') + '</div>' +
+            '<div class="n-ko">' + esc(m.natural) + '</div>' +
+            (m.isHint ? '' : '<button class="mini-speak" type="button" data-speak="' + esc(m.natural) + '">🔊 Listen</button>') +
+          '</div></div>';
+      }
+      return '';
+    }).join('');
+
+    if (npcSession.ended) {
+      html += '<div class="ended-banner npc-ended-banner"><span>🎉 Encounter complete! +15 XP bonus — you can keep chatting, or head back to the street.</span></div>';
+    }
+    log.innerHTML = html;
+    log.classList.toggle('hide-en', !prefs.showEnglish);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function renderNpcChips() {
+    var box = $('#npcChips');
+    if (!box) return;
+    if (npcSession.busy || !prefs.showSuggestions) { box.innerHTML = ''; return; }
+    var items = null;
+    var npc = npcSession.npc;
+    var stage = npc && npcSession.stageId && npc.stages ? npc.stages[npcSession.stageId] : null;
+    if (stage && stage.options && stage.options.length) {
+      items = stage.options.map(function (o) { return { chip: o.chip || o.say.ko, en: o.say.en || '' }; });
+    } else if (npcSession.suggestions && npcSession.suggestions.length) {
+      items = npcSession.suggestions;
+    } else {
+      items = NPC_FREE_CHIPS;
+    }
+    box.innerHTML = items.map(function (o) {
+      var text = o.chip || o.ko || '';
+      return '<button class="chip npc-chip" type="button" data-npc-chip="' + esc(text) + '">' +
+        '<span class="chip-ko">' + esc(text) + '</span>' +
+        '<span class="chip-en">' + esc(o.en || '') + '</span></button>';
+    }).join('');
+  }
+
+  function awardXp(n) {
+    progress.xp = (progress.xp || 0) + n;
+    npcSession.xpEarned += n;
+    saveProgress();
+    updateNpcXp();
+    if (window.Seoul3D && s3Mounted) { try { Seoul3D.setXp(progress.xp); } catch (e) {} }
+  }
+
+  async function sendNpcText(rawText) {
+    if (!npcSession.npc || npcSession.busy) return;
+    var text = (rawText || '').trim();
+    if (!text) return;
+    var npc = npcSession.npc;
+    npcSession.busy = true;
+    npcSession.turns += 1;
+    $('#npcInput').disabled = true; $('#npcSend').disabled = true;
+
+    var userEntry = { role: 'user', text: text, verdict: 'pending' };
+    npcSession.history.push(userEntry);
+    renderNpcChat(); renderNpcChips();
+
+    var dialogue = npcSession.history.slice(0, -1).filter(function (h) { return h.role === 'npc' || h.role === 'user'; });
+    var payload = {
+      npc: npc,
+      stageId: npcSession.stageId,
+      userText: text,
+      history: dialogue,
+      turn: npcSession.turns
+    };
+    var res;
+    try {
+      res = await AIClient.respondNpc(payload);
+    } catch (err) {
+      res = OfflineEngine.respondNpc(payload);
+    }
+
+    userEntry.verdict = res.correction ? 'fix' : (res.accepted ? 'ok' : 'retry');
+    if (res.say) userEntry.say = res.say;
+    var earned = 0;
+    if (res.accepted) earned += 5;
+    if (res.correction) {
+      npcSession.corrections.push(res.correction);
+      npcSession.history.push({ role: 'correction', wrong: res.correction.wrong, natural: res.correction.natural, why: res.correction.why, tag: res.correction.tag });
+      recordMistake(res.correction, 'street');
+    }
+    if (res.note) npcSession.history.push({ role: 'note', natural: res.note.natural, why: res.note.why, isHint: res.note.isHint });
+    if (res.npc && res.npc.ko) npcSession.history.push({ role: 'npc', ko: res.npc.ko, rom: res.npc.rom || '', en: res.npc.en || '' });
+
+    npcSession.suggestions = res.suggestions && res.suggestions.length ? res.suggestions : null;
+
+    var firstClear = false;
+    if (res.end && !npcSession.ended) {
+      npcSession.ended = true;
+      npcSession.stageId = null;
+      firstClear = !progress.met[npc.id];
+      progress.met[npc.id] = true;
+      earned += 15;
+      if (window.Seoul3D && s3Mounted) { try { Seoul3D.setMet(progress.met); } catch (e) {} }
+    } else if (res.nextStage !== undefined) {
+      npcSession.stageId = res.nextStage;
+    }
+    if (earned > 0) awardXp(earned);
+    if (res.liveError) toast('Live AI unreachable — the offline engine answered.');
+    if (firstClear) toast('👋 ' + npc.ko + ' greeted! +15 XP');
+
+    npcSession.busy = false;
+    $('#npcInput').disabled = false; $('#npcSend').disabled = false;
+    $('#npcDone').textContent = npcSession.ended ? 'Finish ✓' : 'Finish & collect XP';
+    renderNpcChat(); renderNpcChips();
+    try { $('#npcInput').focus({ preventScroll: true }); } catch (e) {}
   }
 
   /* =========================================================
@@ -927,6 +1252,7 @@
     var learned = Object.keys(progress.learned).filter(function (k) { return progress.learned[k]; }).length;
     var savedIds = Object.keys(progress.saved).filter(function (k) { return progress.saved[k]; });
     var cleared = Object.keys(progress.cleared).filter(function (k) { return progress.cleared[k]; }).length;
+    var metCount = Object.keys(progress.met || {}).filter(function (k) { return progress.met[k]; }).length;
     var totalCount = mistakes.reduce(function (a, m) { return a + (m.count || 1); }, 0);
 
     var mistakesHTML = mistakes.length
@@ -935,7 +1261,7 @@
           for (var i = 0; i < VENUES.length; i++) { if (VENUES[i].id === m.venue) venue = VENUES[i]; }
           return '<div class="mistake">' +
             '<div class="mk-meta"><span class="tag">' + esc(m.tag) + '</span>' +
-            (venue ? '<span class="tag">' + esc(SHORT_LABEL[venue.id] || venue.name) + '</span>' : '') +
+            (venue ? '<span class="tag">' + esc(SHORT_LABEL[venue.id] || venue.name) + '</span>' : (m.venue === 'street' ? '<span class="tag">Street chat</span>' : '')) +
             '<span class="mk-count">×' + (m.count || 1) + '</span></div>' +
             '<div class="mk-wrong">' + esc(m.wrong) + '</div>' +
             '<div class="mk-arrow">↓ say this instead</div>' +
@@ -977,6 +1303,7 @@
         '<div class="rev-stat"><b>' + totalCount + '</b><span>corrections logged</span></div>' +
         '<div class="rev-stat"><b>' + learned + '/' + STREET_KOREAN.length + '</b><span>street phrases learned</span></div>' +
         '<div class="rev-stat"><b>' + cleared + '/4</b><span>places cleared</span></div>' +
+        '<div class="rev-stat"><b>' + (progress.xp || 0) + '</b><span>⭐ XP · ' + metCount + '/4 people greeted</span></div>' +
       '</div>' +
       '<div class="rev-section-title"><h2>Your frequent mistakes</h2><span>' + mistakes.length + ' saved</span></div>' +
       '<div class="mistake-list">' + mistakesHTML + '</div>' +
@@ -1059,6 +1386,7 @@
         var which = cl.getAttribute('data-close');
         if (which === 'review') closeReview();
         if (which === 'settings') closeSettings();
+        if (which === 'npc') closeNpcSheet();
         return;
       }
 
@@ -1070,10 +1398,16 @@
       var chip = t.closest('[data-chip]');
       if (chip) { sendUserText(chip.getAttribute('data-chip')); return; }
 
+      // NPC encounter chips
+      var nchip = t.closest('[data-npc-chip]');
+      if (nchip) { sendNpcText(nchip.getAttribute('data-npc-chip')); return; }
+
       // store actions
       var act = t.closest('[data-action]');
       if (act) {
-        if (act.getAttribute('data-action') === 'open-review') openReview(true);
+        var action = act.getAttribute('data-action');
+        if (action === 'open-review') openReview(true);
+        if (action === 'resume-chat') resumeChat();
         return;
       }
 
@@ -1132,9 +1466,12 @@
       // reset
       if (t.closest('#btnReset')) {
         if (window.confirm('Reset all progress, saved phrases and corrections?')) {
-          progress = { cleared: {}, learned: {}, saved: {}, quiz: {} };
+          progress = { cleared: {}, learned: {}, saved: {}, quiz: {}, met: {}, xp: 0 };
           mistakes = [];
           saveProgress(); saveMistakes();
+          if (window.Seoul3D && s3Mounted) {
+            try { Seoul3D.setCleared(progress.cleared); Seoul3D.setMet(progress.met); Seoul3D.setXp(0); } catch (e) {}
+          }
           renderReviewView(); updateRailStats();
           toast('Progress reset.');
         }
@@ -1181,6 +1518,35 @@
       var wasEnded = session.ended;
       closeReview();
       if (wasEnded) { leaveStore(); toast('Saved to your Review tab.'); }
+    });
+    var keepChat = $('#rvKeepChat');
+    if (keepChat) keepChat.addEventListener('click', function () {
+      closeReview();
+      resumeChat();
+    });
+
+    // NPC encounter sheet
+    $('#npcDone').addEventListener('click', function () {
+      closeNpcSheet();
+      toast(npcSession.npc && progress.met[npcSession.npc.id] ? ('Greeted ' + npcSession.npc.ko + ' — XP saved!') : 'Street chat saved.');
+    });
+    $('#npcClose').addEventListener('click', closeNpcSheet);
+    $('#npcToggleEnglish').addEventListener('click', function () {
+      prefs.showEnglish = !prefs.showEnglish;
+      savePrefs();
+      $('#npcToggleEnglish').textContent = 'English: ' + (prefs.showEnglish ? 'on' : 'off');
+      $('#npcToggleEnglish').setAttribute('aria-pressed', String(prefs.showEnglish));
+      $('#npcLog').classList.toggle('hide-en', !prefs.showEnglish);
+      applyComposerPrefs();
+      if (session.venue) renderChat();
+    });
+    $('#npcForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var input = $('#npcInput');
+      var text = input.value;
+      if (!text.trim() || npcSession.busy) return;
+      input.value = '';
+      sendNpcText(text);
     });
 
     // settings

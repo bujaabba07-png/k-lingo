@@ -144,7 +144,41 @@
     <div class="rv-body" id="rvBody"></div>
     <div class="rv-foot">
       <button class="pill" id="rvContinue" type="button">Keep chatting</button>
+      <button class="pill mint" id="rvKeepChat" type="button" hidden>💬 Keep chatting (free chat)</button>
       <button class="primary" id="rvFinish" type="button">Save &amp; finish</button>
+    </div>
+  </div>
+</div>
+
+<!-- STREET NPC ENCOUNTER SHEET -->
+<div class="sheet-wrap" id="npcSheet" hidden>
+  <div class="sheet-backdrop" data-close="npc"></div>
+  <div class="sheet npc-sheet" role="dialog" aria-modal="true" aria-labelledby="npcTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="rv-head npc-head">
+      <div class="npc-avatar" id="npcAvatar" aria-hidden="true">🎒</div>
+      <div class="rv-head-txt">
+        <div class="eyebrow">STREET ENCOUNTER · 실전 한국어</div>
+        <h2 id="npcTitle">지민 (Jimin)</h2>
+        <p id="npcSub"></p>
+      </div>
+      <button class="icon-btn" data-close="npc" aria-label="Close">✕</button>
+    </div>
+    <div class="npc-toolbar">
+      <span class="npc-xp" id="npcXp">⭐ 0 XP</span>
+      <button class="text-btn" id="npcToggleEnglish" type="button" aria-pressed="true">English: on</button>
+    </div>
+    <div class="npc-log" id="npcLog" aria-live="polite"></div>
+    <div class="chips npc-chips" id="npcChips" aria-label="Suggested replies"></div>
+    <form class="npc-form" id="npcForm" autocomplete="off">
+      <input id="npcInput" type="text" inputmode="text" placeholder="Type anything in Korean… (or tap a reply)" aria-label="Your reply in Korean">
+      <button type="submit" class="send-btn" id="npcSend" aria-label="Send">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8z"/></svg>
+      </button>
+    </form>
+    <div class="rv-foot">
+      <button class="pill" id="npcClose" type="button">Back to street</button>
+      <button class="primary" id="npcDone" type="button">Finish &amp; collect XP</button>
     </div>
   </div>
 </div>
@@ -197,6 +231,8 @@
 
 <script src="data.js"></script>
 <script src="aiClient.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="street3d.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

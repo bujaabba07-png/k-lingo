@@ -1,6 +1,6 @@
 /* K-Lingo service worker — offline-first cache for the whole PWA */
 
-const CACHE_NAME = 'klingo-app-v1';
+const CACHE_NAME = 'klingo-app-v2-3d';
 
 const PRECACHE = [
   './',
@@ -8,6 +8,8 @@ const PRECACHE = [
   './styles.css',
   './data.js',
   './aiClient.js',
+  './vendor/three.min.js',
+  './street3d.js',
   './app.js',
   './manifest.json',
   './icons/icon-192.png',

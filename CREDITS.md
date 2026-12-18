@@ -23,6 +23,11 @@ Attribution string shown in-app for each venue:
 - `Real photo · MatthieuRicard · CC0 · Wikimedia Commons`
 - `Real photo · Bonnielou2013 · CC BY-SA 4.0 · Wikimedia Commons`
 
+## 3D street — Three.js
+
+- `vendor/three.min.js` is the **Three.js r160** UMD build (https://threejs.org), © 2010-2023 Three.js Authors, used under the **MIT License** (https://github.com/mrdoob/three.js/blob/dev/LICENSE). It is bundled locally (no CDN) so the 3D Seoul street works offline inside the PWA.
+- Everything else in the 3D scene — the Myeongdong street layout, storefronts, N Seoul Tower model, trees, street lamps, terrace, characters (player + 4 NPCs), canvas-drawn Korean signs/facades/interiors and all textures — is original procedural Three.js code written for K-Lingo in `street3d.js` (no third-party models or images).
+
 ## Character avatars & app icon
 
 - Guest avatar and the four clerk avatars (`images/avatars/*.jpg`, 512×512) are original AI-generated flat-vector character illustrations created for K-Lingo — one consistent style, no third-party assets.
